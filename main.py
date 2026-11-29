@@ -1,393 +1,289 @@
 #!/usr/bin/env python3
-"""Draw the front page for Sunday, 29 November 2026.
+"""THE WORLD TODAY -- front page for Sunday, 29 November 2026.
 
-The entry is a single picture: the front page of "THE WORLD TODAY",
-summing up the world's news of 29 November 2026 in six stories plus a
-strip on the AI cryptography rumours. The picture is drawn with PIL,
-straight from the words and shapes in this file, and written to
-/output/entry.png (a 1024x1024 PNG).
+Draws a one-page newspaper front page (1024x1024 PNG) summing up the
+day's world news, using Pillow only. No network, no randomness, no
+timestamps: running it twice writes byte-identical output.
 
-Run it with:
+Stories (first reported 29 November 2026, WIB):
+  1. Trump meets Putin in Anchorage, Alaska (11:30 local)
+  2. Spain votes in a snap general election; PP leads, Vox may enter govt
+  3. Netanyahu offers Eisenkot the first PM term in a unity government
+  4. M5.0 earthquake off Manhattan Beach, Los Angeles
+  5. Russell takes Qatar GP pole ahead of champion Antonelli
+  6. OPEC+ meets on 2027 output; Brent near $95.44
+  Strip: AI labs rumoured to sit on crypto "bombshells" (Guardian)
 
-    python3 main.py
-
-Point the MAKEFUN_OUTPUT_DIR environment variable elsewhere to change
-the destination folder. Running it twice writes the same bytes twice:
-the drawing depends only on this file, never on the network, the
-clock, or anything else on the machine.
+Usage:  python3 main.py        # writes /output/entry.png
 """
 
-import hashlib
-import math
 import os
-import pathlib
 
 from PIL import Image, ImageDraw, ImageFont
 
-# The size this front page is drawn at.
-WIDTH = 1024
-HEIGHT = 1024
+W, H = 1024, 1024
+OUT = "/output/entry.png"
 
-# Where the rebuilt picture lands; the grading harness may override it.
-DESTINATION_DIR = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-DESTINATION_FILE = pathlib.Path(DESTINATION_DIR) / "entry.png"
+PAPER = (248, 244, 232)   # warm newsprint
+INK = (17, 17, 17)        # near-black
+RED = (139, 26, 26)       # kicker red
+GREY = (112, 106, 94)     # captions / footer
+SKY = (178, 208, 226)     # lead-art sky
+SKY_LO = (214, 230, 238)  # lead-art horizon
+MOUNTAIN = (74, 96, 122)  # lead-art mountains
+MOUNTAIN_FAR = (110, 130, 152)
+GROUND = (58, 74, 60)     # lead-art ground
 
-# The eight bytes at the start of every PNG file.
-PNG_SIGNATURE = bytes((0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
-
-# Where the picture's width and height live: the IHDR chunk starts at
-# byte 8, and its first eight bytes are the width and height, each as
-# four big-endian bytes.
-IHDR_WIDTH_AT = 16
-IHDR_HEIGHT_AT = 20
-
-SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
 SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
-SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
 SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-
-M = 32                      # margin
-CW = WIDTH - 2 * M          # content width 960
-INK = "black"
-RED = (178, 34, 34)
+SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
-def F(path, size):
-    return ImageFont.truetype(path, size)
+def font(path, size):
+    """Load a TTF font; fall back to Pillow's built-in bitmap font."""
+    try:
+        return ImageFont.truetype(path, size)
+    except OSError:
+        return ImageFont.load_default()
 
 
-def wrap(draw, font, text, max_w):
-    words, lines, cur = text.split(), [], ""
-    for w in words:
-        t = (cur + " " + w).strip()
-        if draw.textlength(t, font=font) <= max_w:
-            cur = t
+def wrap(draw, text, fnt, max_w):
+    """Greedy word wrap; returns a list of lines fitting max_w pixels."""
+    lines, cur = [], ""
+    for word in text.split():
+        trial = (cur + " " + word).strip()
+        if draw.textlength(trial, font=fnt) <= max_w:
+            cur = trial
         else:
             if cur:
                 lines.append(cur)
-            cur = w
+            cur = word
     if cur:
         lines.append(cur)
     return lines
 
 
-def fit_lines(draw, text, max_w, font_path, start_size, min_size, max_lines):
-    """Shrink font until text wraps to <= max_lines."""
-    size = start_size
-    while size > min_size:
-        f = F(font_path, size)
-        if len(wrap(draw, f, text, max_w)) <= max_lines:
-            return f, wrap(draw, f, text, max_w)
-        size -= 1
-    f = F(font_path, min_size)
-    return f, wrap(draw, f, text, max_w)
+def draw_lines(draw, x, y, lines, fnt, fill, leading):
+    """Draw stacked lines starting at (x, y); returns the y below them."""
+    for line in lines:
+        draw.text((x, y), line, font=fnt, fill=fill)
+        y += leading
+    return y
 
 
-def center(draw, y, text, font, fill="black"):
-    w = draw.textlength(text, font=font)
-    draw.text(((WIDTH - w) / 2, y), text, font=font, fill=fill)
-    return y + font.size + 4
+def centred(draw, cx, y, text, fnt, fill):
+    """Draw text centred on cx at height y; returns its pixel width."""
+    w = draw.textlength(text, font=fnt)
+    draw.text((cx - w / 2, y), text, font=fnt, fill=fill)
+    return w
 
 
-def star(draw, cx, cy, r, fill):
-    pts = []
-    for i in range(10):
-        ang = -math.pi / 2 + i * math.pi / 5
-        rr = r if i % 2 == 0 else r * 0.4
-        pts.append((cx + rr * math.cos(ang), cy + rr * math.sin(ang)))
-    draw.polygon(pts, fill=fill)
+def rule(draw, y, x0=36, x1=988, width=1, fill=INK):
+    """A horizontal rule from x0 to x1 at height y."""
+    draw.line([(x0, y), (x1, y)], fill=fill, width=width)
 
 
-def draw_flag_us(draw, x0, y0, w, h):
-    """Small United States flag: stripes plus blue canton."""
-    stripe = h / 13
-    for i in range(13):
-        col = (179, 25, 66) if i % 2 == 0 else "white"
-        draw.rectangle([x0, y0 + i * stripe, x0 + w, y0 + (i + 1) * stripe],
-                       fill=col)
-    draw.rectangle([x0, y0, x0 + w * 0.4, y0 + stripe * 7], fill=(10, 49, 97))
+# ---------------------------------------------------------------------------
+# Small drawn thumbnails (geometric, no faces, no photographs)
+# ---------------------------------------------------------------------------
+
+def thumb_spain(draw, x, y, w, h):
+    """Ballot box in Spanish red and yellow, with a ballot slip."""
+    draw.rectangle([x, y, x + w, y + h], fill=(252, 209, 85))
+    draw.rectangle([x, y, x + w, y + h // 3], fill=(170, 21, 27))
+    draw.rectangle([x, y + 2 * h // 3, x + w, y + h], fill=(170, 21, 27))
+    draw.rectangle([x + w // 4, y + h // 4, x + 3 * w // 4, y + 3 * h // 4],
+                   fill=(248, 244, 232), outline=INK, width=2)
+    draw.line([(x + w // 4 + 6, y + h // 2), (x + w // 2 - 4, y + 3 * h // 4 - 8),
+               (x + 3 * w // 4 - 8, y + h // 4 + 10)], fill=RED, width=4)
+    # Ballot slip stays inside the thumbnail (never above its top edge).
+    draw.rectangle([x + w // 2 - 8, y + 4, x + w // 2 + 22, y + h // 4 + 6],
+                   fill=(255, 255, 255), outline=INK, width=2)
+
+
+def thumb_israel(draw, x, y, w, h):
+    """Blue-and-white columns (a parliament building) under a pale sky."""
+    draw.rectangle([x, y, x + w, y + h], fill=(214, 228, 240))
+    draw.rectangle([x, y + 3 * h // 4, x + w, y + h], fill=(38, 68, 104))
+    for i in range(4):
+        cx = x + 18 + i * (w - 36) // 3
+        draw.rectangle([cx - 8, y + h // 4, cx + 8, y + 3 * h // 4],
+                       fill=(255, 255, 255), outline=INK, width=2)
+    draw.polygon([(x + 6, y + h // 4), (x + w // 2, y + 8),
+                  (x + w - 6, y + h // 4)], fill=(38, 68, 104))
+    draw.rectangle([x + 6, y + h // 4 - 8, x + w - 6, y + h // 4],
+                   fill=(38, 68, 104))
+
+
+def thumb_quake(draw, x, y, w, h):
+    """Seismograph zig-zag over cracked ground."""
+    draw.rectangle([x, y, x + w, y + h], fill=(30, 30, 34))
+    pts = [(x + 6, y + h // 2)]
+    step = (w - 12) // 10
+    for i in range(1, 10):
+        dy = (-34 if i % 2 else 30) if i in (3, 4, 5, 6) else 0
+        pts.append((x + 6 + i * step, y + h // 2 + dy))
+    pts.append((x + w - 6, y + h // 2))
+    draw.line(pts, fill=(255, 196, 0), width=3)
+    draw.line([(x, y + 3 * h // 4), (x + w // 3, y + h - 6),
+               (x + 2 * w // 3, y + 3 * h // 4 + 4), (x + w, y + h - 4)],
+              fill=(200, 200, 200), width=2)
+
+
+def thumb_race(draw, x, y, w, h):
+    """Chequered flag over a racing curve."""
+    draw.rectangle([x, y, x + w, y + h], fill=(16, 120, 70))
     for r in range(3):
-        for c in range(4):
-            sx = x0 + 4 + c * (w * 0.4 - 8) / 3
-            sy = y0 + 4 + r * (stripe * 7 - 8) / 2
-            star(draw, sx, sy, 2, "white")
+        for c in range(6):
+            if (r + c) % 2 == 0:
+                draw.rectangle([x + 14 + c * 16, y + 12 + r * 16,
+                                x + 30 + c * 16, y + 28 + r * 16],
+                               fill=(255, 255, 255))
+    # Track curve kept inside the thumbnail's own bounds.
+    draw.arc([x + 4, y + h // 2, x + w - 4, y + h], 180, 360,
+             fill=(255, 255, 255), width=8)
+    draw.ellipse([x + w - 34, y + h - 26, x + w - 10, y + h - 2],
+                 fill=(255, 196, 0), outline=INK, width=2)
 
 
-def draw_flag_ru(draw, x0, y0, w, h):
-    """Small Russian flag: white, blue, red horizontal bands."""
-    for i, col in enumerate(["white", (0, 57, 166), (213, 0, 50)]):
-        draw.rectangle([x0, y0 + i * h / 3, x0 + w, y0 + (i + 1) * h / 3],
-                       fill=col)
+def thumb_opec(draw, x, y, w, h):
+    """Oil derrick silhouette against a dusk sky."""
+    draw.rectangle([x, y, x + w, y + h], fill=(232, 178, 94))
+    draw.polygon([(x + w // 2 - 26, y + h), (x + w // 2 - 8, y + 12),
+                  (x + w // 2 + 8, y + 12), (x + w // 2 + 26, y + h)],
+                 fill=(40, 40, 40))
+    draw.line([(x + w // 2 - 20, y + h - 22), (x + w // 2 + 20, y + h - 22)],
+              fill=(40, 40, 40), width=3)
+    draw.line([(x + w // 2, y + 12), (x + w // 2 + 34, y + 26)],
+              fill=(40, 40, 40), width=4)
+    draw.ellipse([x + w - 34, y + 10, x + w - 10, y + 34],
+                 fill=(255, 240, 200), outline=INK, width=2)
 
 
-def draw_ill(draw, kind, x0, y0, w, h):
-    """Small illustration strip at the top of a panel."""
-    if kind == "summit":
-        # Alaska: pale sky, two snowy peaks, US and Russian flags.
-        draw.rectangle([x0, y0, x0 + w, y0 + h], fill=(198, 222, 240))
-        mx, my = x0 + w // 2, y0 + h
-        draw.polygon([(mx - 150, my), (mx - 40, y0 + 8), (mx + 30, my)],
-                     fill=(110, 116, 122))
-        draw.polygon([(mx - 58, y0 + 22), (mx - 40, y0 + 8),
-                      (mx - 22, y0 + 22)], fill="white")
-        draw.polygon([(mx - 10, my), (mx + 80, y0 + 16), (mx + 170, my)],
-                     fill=(140, 146, 152))
-        draw.polygon([(mx + 62, y0 + 30), (mx + 80, y0 + 16),
-                      (mx + 98, y0 + 30)], fill="white")
-        for fx, flag in [(x0 + 26, "us"), (x0 + w - 62, "ru")]:
-            draw.line([(fx, y0 + 4), (fx, y0 + h - 8)], fill="black", width=2)
-            if flag == "us":
-                draw_flag_us(draw, fx + 2, y0 + 6, 34, 20)
-            else:
-                draw_flag_ru(draw, fx + 2, y0 + 6, 34, 20)
-    elif kind == "spain":
-        # Ballot box in Spain's red and yellow, ballot going in.
-        draw.rectangle([x0, y0, x0 + w, y0 + h], fill=(255, 210, 90))
-        bx, by = x0 + w // 2 - 52, y0 + h - 34
-        draw.rectangle([bx, by, bx + 104, by + 32], fill=(170, 21, 27))
-        draw.rectangle([bx + 8, by - 8, bx + 96, by], fill=(120, 10, 16))
-        draw.rectangle([bx + 30, by - 8, bx + 74, by - 2], fill="black")
-        draw.polygon([(bx + 44, by - 16), (bx + 60, by - 16),
-                      (bx + 64, by - 8), (bx + 40, by - 8)], fill="white")
-        draw.line([(bx + 48, by - 13), (bx + 56, by - 13)], fill="black", width=2)
-    elif kind == "israel":
-        # Stone government building with columns, two flags.
-        draw.rectangle([x0, y0, x0 + w, y0 + h], fill=(232, 226, 214))
-        cx = x0 + w // 2 - 70
-        draw.polygon([(cx - 12, y0 + 16), (cx + 152, y0 + 16),
-                      (cx + 70, y0 + 2)], fill=(150, 140, 120))
-        for i in range(4):
-            colx = cx + 10 + i * 34
-            draw.rectangle([colx, y0 + 22, colx + 13, y0 + h - 8],
-                           fill=(120, 110, 95))
-        draw.rectangle([cx, y0 + h - 8, cx + 140, y0 + h - 2],
-                       fill=(150, 140, 120))
-        # small Israeli flag (blue stripes on white) at the right
-        fx, fy = x0 + w - 46, y0 + 8
-        draw.rectangle([fx, fy, fx + 34, fy + 20], fill="white",
-                       outline=(0, 56, 184), width=1)
-        draw.line([(fx + 2, fy + 5), (fx + 32, fy + 5)], fill=(0, 56, 184), width=2)
-        draw.line([(fx + 2, fy + 15), (fx + 32, fy + 15)], fill=(0, 56, 184), width=2)
-        star(draw, fx + 17, fy + 10, 4, (0, 56, 184))
-    elif kind == "quake":
-        # Shaking ground: dark skyline, red crack, seismic wave.
-        draw.rectangle([x0, y0, x0 + w, y0 + h], fill=(52, 58, 74))
-        for bx, bh in [(x0 + 8, 24), (x0 + 52, 34), (x0 + 104, 20),
-                       (x0 + 150, 30), (x0 + 200, 22), (x0 + 244, 28)]:
-            draw.rectangle([bx, y0 + h - bh, bx + 36, y0 + h], fill=(30, 33, 44))
-        pts = [(x0 + 10, y0 + 6), (x0 + 60, y0 + 18), (x0 + 90, y0 + 8),
-               (x0 + 140, y0 + 24), (x0 + 180, y0 + 10), (x0 + 230, y0 + 22),
-               (x0 + w - 10, y0 + 8)]
-        draw.line(pts, fill=(255, 90, 60), width=3)
-        # crack through the ground
-        draw.line([(x0 + w // 2 - 8, y0 + h), (x0 + w // 2 + 6, y0 + h - 14),
-                   (x0 + w // 2 - 4, y0 + h - 26)], fill=(255, 200, 60), width=3)
-    elif kind == "race":
-        # Chequered flag band and a race car silhouette.
-        draw.rectangle([x0, y0, x0 + w, y0 + h], fill=(20, 20, 24))
-        sq = 12
-        for r in range(2):
-            for c in range(w // sq):
-                if (r + c) % 2 == 0:
-                    draw.rectangle([x0 + c * sq, y0 + 4 + r * sq,
-                                    x0 + (c + 1) * sq, y0 + 4 + (r + 1) * sq],
-                                   fill="white")
-        cy = y0 + h - 18
-        draw.rectangle([x0 + 30, cy - 12, x0 + w - 30, cy - 4], fill=(200, 30, 30))
-        draw.polygon([(x0 + w // 2 - 30, cy - 12), (x0 + w // 2 - 8, cy - 24),
-                      (x0 + w // 2 + 34, cy - 24), (x0 + w // 2 + 44, cy - 12)],
-                     fill=(200, 30, 30))
-        for wx in (x0 + 62, x0 + w - 62):
-            draw.ellipse([wx - 12, cy - 8, wx + 12, cy + 12], fill="black",
-                         outline="white", width=2)
-    elif kind == "opec":
-        # Oil pumpjack silhouette on sand, with a barrel.
-        draw.rectangle([x0, y0, x0 + w, y0 + h], fill=(238, 222, 180))
-        px, py = x0 + 60, y0 + h - 6
-        draw.polygon([(px, py), (px + 26, y0 + 12), (px + 52, py)], fill="black")
-        draw.line([(px + 26, y0 + 12), (px + 110, y0 + 6)], fill="black", width=4)
-        draw.line([(px + 96, y0 + 6), (px + 96, y0 + 26)], fill="black", width=3)
-        draw.rectangle([px + 88, y0 + 26, px + 104, y0 + 34], fill="black")
-        draw.rectangle([x0 + w - 64, y0 + h - 30, x0 + w - 28, y0 + h - 4],
-                       fill=(40, 90, 40))
-        draw.line([(x0 + w - 64, y0 + h - 22), (x0 + w - 28, y0 + h - 22)],
-                  fill=(20, 50, 20), width=2)
-        draw.line([(x0 + w - 64, y0 + h - 12), (x0 + w - 28, y0 + h - 12)],
-                  fill=(20, 50, 20), width=2)
+def lead_art(draw, x, y, w, h):
+    """Anchorage: pale sky, sun, snow-capped ranges, two flags on poles."""
+    draw.rectangle([x, y, x + w, y + h], fill=SKY)
+    draw.rectangle([x, y + 2 * h // 3, x + w, y + h], fill=SKY_LO)
+    draw.ellipse([x + w - 120, y + 14, x + w - 58, y + 76],
+                 fill=(255, 238, 170), outline=(230, 200, 110), width=2)
+    draw.polygon([(x, y + h), (x + 180, y + 30), (x + 360, y + h)],
+                 fill=MOUNTAIN_FAR)
+    draw.polygon([(x + 300, y + h), (x + 560, y + 8), (x + 820, y + h)],
+                 fill=MOUNTAIN)
+    draw.polygon([(x + 180, y + 30), (x + 150, y + 62), (x + 210, y + 62)],
+                 fill=(255, 255, 255))
+    draw.polygon([(x + 560, y + 8), (x + 522, y + 48), (x + 598, y + 48)],
+                 fill=(255, 255, 255))
+    draw.rectangle([x, y + 5 * h // 6, x + w, y + h], fill=GROUND)
+    for cx, flag in ((x + 400, "us"), (x + 540, "ru")):
+        draw.line([(cx, y + 52), (cx, y + 5 * h // 6)], fill=INK, width=3)
+        if flag == "us":
+            for i in range(7):
+                draw.rectangle([cx, y + 52 + i * 6, cx + 66, y + 58 + i * 6],
+                               fill=(178, 34, 52) if i % 2 == 0 else (255, 255, 255))
+            draw.rectangle([cx, y + 52, cx + 28, y + 76], fill=(60, 59, 110))
+        else:
+            for i, col in enumerate(((255, 255, 255), (0, 57, 166), (213, 0, 50))):
+                draw.rectangle([cx, y + 52 + i * 14, cx + 66, y + 66 + i * 14],
+                               fill=col)
+    draw.rectangle([x, y, x + w, y + h], outline=INK, width=2)
 
 
-def fit_panel_text(draw, headline, summary, max_w, avail_h):
-    """Pick headline/summary sizes so both blocks fit within avail_h."""
-    for hs in range(26, 18, -1):
-        fh = F(SERIF_B, hs)
-        hlines = wrap(draw, fh, headline, max_w)
-        if len(hlines) > 3:
-            continue
-        hh = len(hlines) * (hs + 3) - 3
-        for ss in range(19, 14, -1):
-            fs = F(SANS, ss)
-            slines = wrap(draw, fs, summary, max_w)
-            if len(slines) > 2:
-                continue
-            sh = len(slines) * (ss + 3) - 3
-            if hh + 4 + sh <= avail_h:
-                return fh, hlines, fs, slines
-    fh = F(SERIF_B, 19)
-    fs = F(SANS, 15)
-    return fh, wrap(draw, fh, headline, max_w), fs, wrap(draw, fs, summary, max_w)
+# ---------------------------------------------------------------------------
+# Front page
+# ---------------------------------------------------------------------------
+
+def story_cell(draw, x, y, w, h, thumb, kicker, headline, summary):
+    """One grid story: thumbnail left, kicker + headline + summary right."""
+    thumb(draw, x, y, 140, h)
+    tx, tw = x + 152, w - 152
+    draw.text((tx, y + 2), kicker, font=font(SANS_B, 15), fill=RED)
+    hl = wrap(draw, headline, font(SERIF_B, 22), tw)
+    yy = draw_lines(draw, tx, y + 22, hl[:2], font(SERIF_B, 22), INK, 26)
+    sm = wrap(draw, summary, font(SANS, 15), tw)
+    draw_lines(draw, tx, yy + 4, sm[:3], font(SANS, 15), INK, 19)
 
 
-def draw_panel(draw, x0, y0, w, h, headline, summary, kind, full_width=False):
-    draw.rectangle([x0, y0, x0 + w, y0 + h], outline=INK, width=2)
-    if full_width:
-        # horizontal layout: illustration left, text right
-        iw = 300
-        draw_ill(draw, kind, x0 + 2, y0 + 2, iw - 4, h - 4)
-        tx, tw = x0 + iw + 12, w - iw - 24
-        ty = y0 + 14
-        fh, lines, fs, slines = fit_panel_text(draw, headline, summary, tw, h - 28)
-        for ln in lines:
-            draw.text((tx, ty), ln, font=fh, fill=INK)
-            ty += fh.size + 3
-        ty += 4
-        for ln in slines:
-            draw.text((tx, ty), ln, font=fs, fill=INK)
-            ty += fs.size + 3
-    else:
-        ILL = 50
-        draw_ill(draw, kind, x0 + 2, y0 + 2, w - 4, ILL)
-        ty = y0 + 2 + ILL + 8
-        fh, lines, fs, slines = fit_panel_text(
-            draw, headline, summary, w - 20, h - 4 - ILL - 8 - 4)
-        for ln in lines:
-            draw.text((x0 + 10, ty), ln, font=fh, fill=INK)
-            ty += fh.size + 3
-        ty += 4
-        for ln in slines:
-            draw.text((x0 + 10, ty), ln, font=fs, fill=INK)
-            ty += fs.size + 3
-        assert ty - 3 <= y0 + h - 2, (
-            f"panel overflow: {headline[:30]} ends at {ty - 3}, "
-            f"panel ends at {y0 + h}")
+def main():
+    img = Image.new("RGB", (W, H), PAPER)
+    draw = ImageDraw.Draw(img)
 
+    # Frame.
+    draw.rectangle([16, 16, W - 17, H - 17], outline=INK, width=2)
 
-def build_front_page() -> pathlib.Path:
-    """Draw the front page and write it to the output folder."""
-    img = Image.new("RGB", (WIDTH, HEIGHT), "white")
-    d = ImageDraw.Draw(img)
+    # Masthead.
+    centred(draw, W // 2, 34, "THE WORLD TODAY", font(SERIF_B, 84), INK)
+    centred(draw, W // 2, 132,
+            "S U N D A Y ,  2 9  N O V E M B E R  2 0 2 6",
+            font(SANS, 20), INK)
+    rule(draw, 162, width=3)
+    rule(draw, 168, width=1)
 
-    # ---------- Masthead ----------
-    y = 18
-    f_mast = F(SERIF_B, 82)
-    while d.textlength("THE WORLD TODAY", font=f_mast) > CW and f_mast.size > 60:
-        f_mast = F(SERIF_B, f_mast.size - 2)
-    y = center(d, y, "THE WORLD TODAY", f_mast)
-    d.line([(M, y + 2), (WIDTH - M, y + 2)], fill=INK, width=2)
-    y += 12
-    f_date = F(SERIF_B, 31)
-    y = center(d, y, "Sunday, 29 November 2026", f_date)
-    f_price = F(SANS, 17)
-    y = center(d, y, "Price: One picture of the day's news", f_price)
-    y += 4
-    d.rectangle([M, y, WIDTH - M, y + 5], fill=INK)
-    y += 14
+    # Lead story: summit in Alaska.
+    draw.text((36, 182), "SUMMIT IN ALASKA", font=font(SANS_B, 20), fill=RED)
+    centred(draw, W // 2, 206, "TRUMP AND PUTIN", font(SERIF_B, 48), INK)
+    centred(draw, W // 2, 258, "MEET IN ALASKA", font(SERIF_B, 48), INK)
+    lead_art(draw, 36, 316, 952, 150)
+    draw.text((36, 474),
+              "Anchorage, Alaska \u2014 the two leaders meet at 11:30 local "
+              "time. Illustration.",
+              font=font(SERIF, 15), fill=GREY)
+    standfirst = ("The first face-to-face talks of the year put Ukraine, "
+                  "energy and Arctic security on the table \u2014 as the "
+                  "world watches Anchorage.")
+    sl = wrap(draw, standfirst, font(SERIF, 21), 952)
+    draw_lines(draw, 36, 500, sl[:2], font(SERIF, 21), INK, 27)
+    rule(draw, 556, width=1)
 
-    # ---------- Lead story ----------
-    lead_x0, lead_y0 = M, y
-    lead_w, lead_h = CW, 210
-    d.rectangle([lead_x0, lead_y0, lead_x0 + lead_w, lead_y0 + lead_h],
-                outline=INK, width=2)
-    ill_h = 82
-    ix0, iy0 = lead_x0 + 2, lead_y0 + 2
-    draw_ill(d, "summit", ix0, iy0, lead_w - 4, ill_h)
-    ty = iy0 + ill_h + 8
-    f_lead_h, lead_head = fit_lines(
-        d, "TRUMP MEETS PUTIN IN ALASKA TODAY",
-        lead_w - 24, SERIF_B, 42, 30, 1)
-    for ln in lead_head:
-        d.text((lead_x0 + 12, ty), ln, font=f_lead_h, fill=INK)
-        ty += f_lead_h.size + 2
-    f_lead_s, lead_sum = fit_lines(
-        d, "In Anchorage at 11:30 a.m., Trump seeks a Ukraine ceasefire \u2014 "
-           "warning of \u201cvery severe consequences\u201d if Russia refuses "
-           "to end the war.",
-        lead_w - 24, SANS, 22, 17, 2)
-    for ln in lead_sum:
-        d.text((lead_x0 + 12, ty), ln, font=f_lead_s, fill=INK)
-        ty += f_lead_s.size + 3
-    y = lead_y0 + lead_h + 10
+    # Grid: four stories in two rows of two.
+    story_cell(draw, 36, 572, 466, 140, thumb_spain, "ELECTION",
+               "SPAIN VOTES IN SNAP ELECTION",
+               "Polls open across Spain in a snap general election. The PP "
+               "leads, but Vox could enter government for the first time.")
+    story_cell(draw, 522, 572, 466, 140, thumb_israel, "ISRAEL",
+               "NETANYAHU OFFERS EISENKOT FIRST TERM",
+               "The prime minister offers Gadi Eisenkot the first turn as "
+               "premier in a unity government deal.")
+    rule(draw, 726, width=1)
+    draw.line([(512, 572), (512, 872)], fill=INK, width=1)
+    story_cell(draw, 36, 742, 466, 140, thumb_quake, "EARTHQUAKE",
+               "M5.0 QUAKE OFF LOS ANGELES",
+               "A magnitude 5.0 earthquake strikes off Manhattan Beach at "
+               "09:30 local time. No injuries reported.")
+    story_cell(draw, 522, 742, 466, 140, thumb_race, "FORMULA 1",
+               "RUSSELL ON POLE IN QATAR",
+               "George Russell takes pole position for the Qatar Grand Prix, "
+               "ahead of champion Kimi Antonelli.")
+    rule(draw, 898, width=1)
 
-    # ---------- Grid panels ----------
-    panels = [
-        ("SPAIN VOTES TODAY",
-         "Snap election: the PP leads the polls, and Vox could enter "
-         "government for the first time since Franco.", "spain"),
-        ("NETANYAHU OFFERS RIVAL FIRST PM TERM",
-         "In a unity-government bid, Netanyahu says Eisenkot can serve "
-         "first as PM, with him as alternate.", "israel"),
-        ("M5.0 QUAKE RATTLES LOS ANGELES",
-         "A 5.0 quake off Manhattan Beach shakes LA; no major damage, "
-         "aftershocks follow.", "quake"),
-        ("RUSSELL TAKES QATAR POLE",
-         "George Russell beats champion Antonelli to pole for the "
-         "Qatar Grand Prix.", "race"),
-    ]
-    GAP = 12
-    PW = (CW - GAP) // 2
-    PH = 185
-    for r in range(2):
-        for c in range(2):
-            i = r * 2 + c
-            head, summ, kind = panels[i]
-            draw_panel(d, M + c * (PW + GAP), y + r * (PH + GAP),
-                       PW, PH, head, summ, kind)
-    y += 2 * PH + GAP + GAP
+    # OPEC+ full-width row.
+    draw.text((36, 912), "ENERGY", font=font(SANS_B, 15), fill=RED)
+    draw.text((36, 932), "OPEC+ MEETS ON 2027 OUTPUT",
+              font=font(SERIF_B, 24), fill=INK)
+    opec = wrap(draw, "Producers gather to set 2027 output policy as Brent "
+                       "crude trades near $95.44 a barrel.",
+                font(SANS, 16), 430)
+    draw_lines(draw, 560, 916, opec[:2], font(SANS, 16), INK, 20)
 
-    # last row: OPEC+ full width
-    draw_panel(d, M, y, CW, 120, "OPEC+ MEETS TODAY ON 2027 OUTPUT",
-               "Ministers weigh production targets for 2027; "
-               "Brent settled near $95.44 a barrel.", "opec",
-               full_width=True)
-    y += 120 + 8
+    # Bottom strip: the Guardian's crypto line.
+    draw.rectangle([36, 964, 988, 990], fill=INK)
+    centred(draw, W // 2, 972,
+            "ALSO: AI LABS RUMOURED TO BE SITTING ON CRYPTO "
+            "\u2018BOMBSHELLS\u2019 \u2014 THE GUARDIAN",
+            font(SANS_B, 15), (248, 244, 232))
 
-    # ---------- Bottom strip: AI cryptography rumours ----------
-    f_strip, strip_lines = fit_lines(
-        d, "ALSO: AI labs rumoured to sit on crypto \u201cbombshells\u201d "
-           "\u2014 Guardian reports.",
-        CW - 20, SANS_B, 21, 17, 1)
-    d.rectangle([M, y, M + CW, y + 34], fill=(255, 245, 230),
-                outline=RED, width=2)
-    ty = y + (34 - f_strip.size) // 2
-    for ln in strip_lines:
-        d.text((M + 10, ty), ln, font=f_strip, fill=RED)
-    y += 34 + 8
+    # Footer: sources (kept inside the frame, clear of the bottom edge).
+    centred(draw, W // 2, 994,
+            "Sources: CFR Daily News Brief \u2022 EU Reports \u2022 Xinhua "
+            "\u2022 KTLA / AP \u2022 BBC Sport \u2022 Reuters \u2022 The "
+            "Guardian",
+            font(SANS, 11), GREY)
 
-    # ---------- Footer ----------
-    d.line([(M, y), (WIDTH - M, y)], fill=INK, width=2)
-    y += 6
-    f_foot = F(SANS, 16)
-    center(d, y, "THE WORLD TODAY \u2014 Sunday, 29 November 2026", f_foot)
-
-    DESTINATION_FILE.parent.mkdir(parents=True, exist_ok=True)
-    img.save(DESTINATION_FILE, "PNG", optimize=True)
-
-    picture = DESTINATION_FILE.read_bytes()
-    if not picture.startswith(PNG_SIGNATURE):
-        raise ValueError("output is not a PNG image")
-    width = int.from_bytes(picture[IHDR_WIDTH_AT:IHDR_WIDTH_AT + 4], "big")
-    height = int.from_bytes(picture[IHDR_HEIGHT_AT:IHDR_HEIGHT_AT + 4], "big")
-    if (width, height) != (WIDTH, HEIGHT):
-        raise ValueError(
-            f"output is {width}x{height}, expected {WIDTH}x{HEIGHT}")
-    if len(picture) > 1_048_576:
-        raise ValueError(
-            f"output is {len(picture)} bytes, over the 1 MiB limit")
-
-    digest = hashlib.sha256(picture).hexdigest()
-    print(f"wrote {DESTINATION_FILE} ({width}x{height}, "
-          f"{len(picture)} bytes, sha256 {digest})")
-    return DESTINATION_FILE
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    img.save(OUT, format="PNG")
+    print("wrote", OUT, img.size)
 
 
 if __name__ == "__main__":
-    build_front_page()
+    main()

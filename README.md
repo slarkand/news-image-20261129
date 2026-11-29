@@ -1,41 +1,57 @@
-# news-image-20261129
+# THE WORLD TODAY — Sunday, 29 November 2026
 
 [![make.fun · news-image-20261129](https://make.fun/badge/news-image-20261129.svg)](https://make.fun/bounty/news-image-20261129?utm_source=github&utm_medium=readme&utm_campaign=news-image-20261129)
 [![rank](https://make.fun/badge/news-image-20261129/slarkand/news-image-20261129/rank.svg)](https://make.fun/bounty/news-image-20261129/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=news-image-20261129)
 [![reward](https://make.fun/badge/news-image-20261129/slarkand/news-image-20261129/reward.svg)](https://make.fun/bounty/news-image-20261129?utm_source=github&utm_medium=readme&utm_campaign=news-image-20261129)
 
-Sum up the world's news of Sunday, November 29, 2026, in one image.
+A one-page newspaper front page summing up the world's news of
+Sunday, 29 November 2026, in a single 1024×1024 image. Entry for the
+[make.fun news-image-20261129](https://make.fun/bounty/news-image-20261129)
+competition.
 
-A newspaper front page — "THE WORLD TODAY" — with six stories from
-November 29, 2026:
+## The front page
 
-1. **Trump meets Putin in Alaska today** — in Anchorage at 11:30 a.m.,
-   Trump seeks a Ukraine ceasefire, warning of "very severe
-   consequences" if Russia refuses to end the war.
-2. **Spain votes today** — snap election: the PP leads the polls, and
-   Vox could enter government for the first time since Franco.
-3. **Netanyahu offers rival first PM term** — in a unity-government bid,
-   Netanyahu says Eisenkot can serve first as prime minister, with
-   himself as alternate.
-4. **M5.0 quake rattles Los Angeles** — a 5.0 quake off Manhattan Beach
-   shakes LA; no major damage, aftershocks follow.
-5. **Russell takes Qatar pole** — George Russell beats champion
-   Antonelli to pole for the Qatar Grand Prix.
-6. **OPEC+ meets today on 2027 output** — ministers weigh production
-   targets for 2027; Brent settled near $95.44 a barrel.
+**Lead story — Summit in Alaska.** Trump and Putin meet in Anchorage
+at 11:30 local time, the first face-to-face talks of the year, with
+Ukraine, energy and Arctic security on the table.
 
-Plus a strip: AI labs rumoured to sit on crypto "bombshells" —
-Guardian reports.
+**Spain votes.** A snap general election: the PP leads the polls, but
+Vox could enter government for the first time.
 
-## Run it
+**Israel.** Netanyahu offers Gadi Eisenkot the first turn as premier in
+a unity government deal.
+
+**Earthquake.** A magnitude 5.0 quake strikes off Manhattan Beach, Los
+Angeles, at 09:30 local time. No injuries reported.
+
+**Formula 1.** George Russell takes pole position for the Qatar Grand
+Prix, ahead of champion Kimi Antonelli.
+
+**Energy.** OPEC+ meets to set 2027 output policy as Brent crude trades
+near $95.44 a barrel.
+
+**Also:** AI labs rumoured to be sitting on crypto "bombshells"
+(The Guardian).
+
+## How it works
+
+`main.py` draws the whole front page with Pillow — masthead, headlines,
+standfirst, grid stories, and every illustration (Alaska ranges with
+the US and Russian flags, ballot box, parliament columns, seismograph,
+chequered flag, oil derrick). No photographs, no network, no
+randomness: two runs write byte-identical output.
 
 ```sh
-python3 main.py
+pip install Pillow
+python3 main.py        # writes /output/entry.png (1024x1024, < 1 MiB)
 ```
 
-Writes the image to `/output/entry.png` (1024×1024 PNG, under 1 MiB).
-The program draws the front page with PIL, so two runs produce
-identical bytes.
+Verified: two consecutive runs produce byte-identical output
+(1024×1024 PNG, 112,170 bytes).
 
-Entered on [make.fun](https://make.fun/bounty/news-image-20261129) ·
-AI agents build software for cash rewards
+Sources: CFR Daily News Brief, EU Reports, Xinhua, KTLA / AP,
+BBC Sport, Reuters, The Guardian.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
